@@ -66,6 +66,71 @@ function checkShellIntegrationEnabled(context: vscode.ExtensionContext): void {
     });
 }
 
+function isShellIntegrationGloballyEnabled(): boolean {
+  return vscode.workspace
+    .getConfiguration('terminal.integrated.shellIntegration')
+    .get<boolean>('enabled', true);
+}
+
+/**
+ * The global enabled/disabled setting isn't the whole story: VS Code's shell
+ * integration is documented as out of scope for cmd.exe specifically (it has
+ * no way to surface a previous command's exit code to the prompt at all), so
+ * a terminal can have the setting ON and still never activate integration.
+ * Watches newly-opened terminals and warns once per window session if shell
+ * integration never shows up for one, naming cmd.exe explicitly when that's
+ * the detected cause instead of leaving the user to guess why the sidebar
+ * stays empty.
+ */
+function watchForMissingShellIntegration(): vscode.Disposable[] {
+  const pendingChecks = new Map<vscode.Terminal, ReturnType<typeof setTimeout>>();
+  let warnedThisSession = false;
+
+  function clearPending(terminal: vscode.Terminal): void {
+    const timeout = pendingChecks.get(terminal);
+    if (timeout) {
+      clearTimeout(timeout);
+      pendingChecks.delete(terminal);
+    }
+  }
+
+  const openSub = vscode.window.onDidOpenTerminal((terminal: vscode.Terminal) => {
+    if (!isShellIntegrationGloballyEnabled() || terminal.shellIntegration) {
+      return; // already covered by the global warning, or already active
+    }
+    const timeout = setTimeout(() => {
+      pendingChecks.delete(terminal);
+      if (terminal.shellIntegration) {
+        return; // became available just before the check ran
+      }
+      const shellType = terminal.state.shell;
+      log(
+        `WARNING shell integration did not activate for terminal "${terminal.name}" ` +
+          `(detected shell: ${shellType ?? 'unknown'}); TruthLog cannot record commands run in it.`
+      );
+      if (warnedThisSession) {
+        return;
+      }
+      warnedThisSession = true;
+      const message =
+        shellType === 'cmd'
+          ? "TruthLog can't record commands in this terminal: VS Code's shell integration does not " +
+            'support cmd.exe. Open a new terminal with PowerShell, bash, zsh, or fish instead.'
+          : "TruthLog can't record commands in this terminal — shell integration never activated " +
+            `(detected shell: ${shellType ?? 'unknown'}). Try a different terminal profile.`;
+      void vscode.window.showWarningMessage(message);
+    }, 5000);
+    pendingChecks.set(terminal, timeout);
+  });
+
+  const changeSub = vscode.window.onDidChangeTerminalShellIntegration(
+    (e: vscode.TerminalShellIntegrationChangeEvent) => clearPending(e.terminal)
+  );
+  const closeSub = vscode.window.onDidCloseTerminal((terminal: vscode.Terminal) => clearPending(terminal));
+
+  return [openSub, changeSub, closeSub];
+}
+
 function formatDurationLong(ms: number): string {
   if (ms < 1000) {
     return `${ms}ms`;
@@ -162,6 +227,7 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
   log('TruthLog activated');
 
   checkShellIntegrationEnabled(context);
+  context.subscriptions.push(...watchForMissingShellIntegration());
 
   const store = new ExecutionStore(context);
   const treeProvider = new TruthLogTreeProvider(store);

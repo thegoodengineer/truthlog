@@ -53,9 +53,11 @@ code --install-extension abhijeet.truthlog
 | `truthlog.maxEntries` | `50` | Maximum number of executions kept in history. Oldest entries are dropped first. |
 | `truthlog.maxOutputBytes` | `102400` (100 KB) | Maximum bytes of output retained per command. Output beyond this is truncated and flagged. |
 
-## Known limitation: exact non-zero exit codes on PowerShell
+## Known limitations
 
-On a PowerShell-integrated terminal (the Windows default), VS Code's own `shellIntegration.ps1` computes the exit code it reports as `[int]!$global:?` — a 0/1 boolean derived from PowerShell's success flag, not `$LASTEXITCODE`. This means TruthLog reliably distinguishes **exit 0 (pass) from any non-zero (fail)** — the failure case this extension exists to catch — but a specific non-zero code (e.g. `3`, `127`) will display as `1` on PowerShell, because VS Code's own integration layer discards the real number before TruthLog ever sees it. Bash/zsh integration is not affected by this — `$?` there is the actual exit code. This is an upstream VS Code/PowerShell limitation, not something TruthLog can currently work around without injecting extra commands into your terminal, which it deliberately does not do.
+**Exact non-zero exit codes on PowerShell.** On a PowerShell-integrated terminal (the Windows default), VS Code's own `shellIntegration.ps1` computes the exit code it reports as `[int]!$global:?` — a 0/1 boolean derived from PowerShell's success flag, not `$LASTEXITCODE`. This means TruthLog reliably distinguishes **exit 0 (pass) from any non-zero (fail)** — the failure case this extension exists to catch — but a specific non-zero code (e.g. `3`, `127`) will display as `1` on PowerShell, because VS Code's own integration layer discards the real number before TruthLog ever sees it. Bash/zsh integration is not affected by this — `$?` there is the actual exit code. This is an upstream VS Code/PowerShell limitation, not something TruthLog can currently work around without injecting extra commands into your terminal, which it deliberately does not do.
+
+**cmd.exe is not supported.** VS Code's shell integration is [documented as out of scope for `cmd.exe`](https://github.com/microsoft/vscode/issues/164646) — cmd.exe has no way to surface a previous command's exit code to the prompt at all, so shell integration never activates for it, regardless of the `terminal.integrated.shellIntegration.enabled` setting. TruthLog detects this per terminal (using VS Code's `terminal.state.shell` detection) and shows a one-time warning naming cmd.exe specifically when this happens, rather than leaving the sidebar silently empty. Switch the terminal to PowerShell, bash, zsh, or fish to use TruthLog.
 
 ## Privacy
 
