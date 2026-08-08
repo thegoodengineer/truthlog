@@ -1,0 +1,231 @@
+import * as vscode from 'vscode';
+import { createRecorder } from './recorder';
+import { ExecutionStore } from './store';
+import { TruthLogTreeProvider } from './treeProvider';
+import type { Execution } from './types';
+
+let outputChannel: vscode.OutputChannel | undefined;
+const logLines: string[] = [];
+
+function log(message: string): void {
+  const line = `[${new Date().toISOString()}] ${message}`;
+  logLines.push(line);
+  outputChannel?.appendLine(line);
+}
+
+const OUTPUT_VIEWER_SCHEME = 'truthlog-output';
+
+/**
+ * Returned from activate() so integration tests can observe internal state
+ * without needing a way to read back OutputChannel contents (VS Code has no
+ * public API for that). Not used by end users.
+ */
+export interface TruthLogTestApi {
+  getLogLines(): readonly string[];
+  store: ExecutionStore;
+  treeProvider: TruthLogTreeProvider;
+  /** Exposed only so integration tests can verify persistence directly. */
+  context: vscode.ExtensionContext;
+}
+
+const SHELL_INTEGRATION_NOTIFIED_KEY = 'truthlog.shellIntegrationNotified';
+
+/**
+ * TruthLog cannot record anything without shell integration. Warn once
+ * (persisted so it doesn't nag every activation) rather than silently
+ * recording nothing, per the spec's "do not silently record garbage" rule.
+ */
+function checkShellIntegrationEnabled(context: vscode.ExtensionContext): void {
+  const enabled = vscode.workspace
+    .getConfiguration('terminal.integrated.shellIntegration')
+    .get<boolean>('enabled', true);
+
+  if (enabled) {
+    return;
+  }
+
+  log('WARNING terminal.integrated.shellIntegration.enabled is false; TruthLog cannot record anything.');
+
+  if (context.globalState.get<boolean>(SHELL_INTEGRATION_NOTIFIED_KEY, false)) {
+    return;
+  }
+  void context.globalState.update(SHELL_INTEGRATION_NOTIFIED_KEY, true);
+
+  void vscode.window
+    .showWarningMessage(
+      'TruthLog cannot record terminal commands because shell integration is disabled. ' +
+        'TruthLog only works with terminal.integrated.shellIntegration.enabled turned on.',
+      'Enable Shell Integration'
+    )
+    .then((choice) => {
+      if (choice === 'Enable Shell Integration') {
+        void vscode.workspace
+          .getConfiguration('terminal.integrated.shellIntegration')
+          .update('enabled', true, vscode.ConfigurationTarget.Global);
+      }
+    });
+}
+
+function formatDurationLong(ms: number): string {
+  if (ms < 1000) {
+    return `${ms}ms`;
+  }
+  return `${(ms / 1000).toFixed(2)}s`;
+}
+
+function idFromUri(uri: vscode.Uri): string {
+  return uri.path.replace(/^\/+/, '').replace(/\.log$/, '');
+}
+
+/**
+ * Backs the "click to open output" viewer. Uses FileSystemProvider registered
+ * with { isReadonly: true } rather than TextDocumentContentProvider: the
+ * latter is documented as producing a "readonly TextDocument", but an
+ * integration test proved TextEditor.edit() still succeeds against it (the
+ * readonly guarantee there is weaker than it sounds). A readonly
+ * FileSystemProvider sets FilePermission.Readonly at the model level, which
+ * genuinely rejects edits — verified the same way, by trying to edit one.
+ */
+class OutputFileSystemProvider implements vscode.FileSystemProvider {
+  private readonly _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
+  readonly onDidChangeFile = this._onDidChangeFile.event;
+
+  constructor(private readonly store: ExecutionStore) {}
+
+  watch(): vscode.Disposable {
+    return new vscode.Disposable(() => undefined);
+  }
+
+  stat(uri: vscode.Uri): vscode.FileStat {
+    const content = this.readFile(uri);
+    return {
+      type: vscode.FileType.File,
+      ctime: 0,
+      mtime: 0,
+      size: content.byteLength,
+      permissions: vscode.FilePermission.Readonly,
+    };
+  }
+
+  readDirectory(): [string, vscode.FileType][] {
+    return [];
+  }
+
+  createDirectory(): void {
+    throw vscode.FileSystemError.NoPermissions('TruthLog output is read-only');
+  }
+
+  readFile(uri: vscode.Uri): Uint8Array {
+    const id = idFromUri(uri);
+    const execution = this.store.getById(id);
+    const text = execution
+      ? renderOutputDocument(execution)
+      : `TruthLog: execution "${id}" is no longer in history (history was cleared or trimmed).`;
+    return Buffer.from(text, 'utf8');
+  }
+
+  writeFile(): void {
+    throw vscode.FileSystemError.NoPermissions('TruthLog output is read-only');
+  }
+
+  delete(): void {
+    throw vscode.FileSystemError.NoPermissions('TruthLog output is read-only');
+  }
+
+  rename(): void {
+    throw vscode.FileSystemError.NoPermissions('TruthLog output is read-only');
+  }
+}
+
+function renderOutputDocument(execution: Execution): string {
+  const exitText = execution.exitCode === undefined ? 'unknown' : String(execution.exitCode);
+  const durationText =
+    execution.endedAt !== undefined
+      ? formatDurationLong(execution.endedAt - execution.startedAt)
+      : 'unknown (still running?)';
+  const header = [
+    `$ ${execution.command}`,
+    `cwd:         ${execution.cwd ?? 'unknown'}`,
+    `exit code:   ${exitText}`,
+    `started:     ${new Date(execution.startedAt).toLocaleString()}`,
+    `duration:    ${durationText}`,
+    `truncated:   ${execution.truncated ? `yes (capped at truthlog.maxOutputBytes)` : 'no'}`,
+    '─'.repeat(60),
+  ].join('\n');
+  return `${header}\n${execution.output}`;
+}
+
+export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
+  outputChannel = vscode.window.createOutputChannel('TruthLog');
+  context.subscriptions.push(outputChannel);
+
+  log('TruthLog activated');
+
+  checkShellIntegrationEnabled(context);
+
+  const store = new ExecutionStore(context);
+  const treeProvider = new TruthLogTreeProvider(store);
+
+  const treeView = vscode.window.createTreeView('truthlog.history', {
+    treeDataProvider: treeProvider,
+  });
+  context.subscriptions.push(treeView);
+
+  // Read-only virtual filesystem backing the "click to open output" view.
+  context.subscriptions.push(
+    vscode.workspace.registerFileSystemProvider(
+      OUTPUT_VIEWER_SCHEME,
+      new OutputFileSystemProvider(store),
+      { isReadonly: true }
+    )
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('truthlog.openOutput', async (id: unknown) => {
+      if (typeof id !== 'string') {
+        log(`WARNING truthlog.openOutput called without a valid id: ${JSON.stringify(id)}`);
+        return;
+      }
+      const uri = vscode.Uri.parse(`${OUTPUT_VIEWER_SCHEME}:/${id}.log`);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc, { preview: true });
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('truthlog.clear', () => {
+      store.clear();
+      log('History cleared via truthlog.clear');
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('truthlog.toggleFailuresOnly', () => {
+      treeProvider.toggleFailuresOnly();
+      log(`Failures-only filter set to ${treeProvider.isFailuresOnly()}`);
+    })
+  );
+
+  const recorderSubs = createRecorder({
+    onExecutionRecorded: (execution: Execution) => {
+      store.add(execution);
+      log(
+        `END command=${JSON.stringify(execution.command)} exitCode=${
+          execution.exitCode === undefined ? 'unknown' : execution.exitCode
+        } durationMs=${execution.endedAt !== undefined ? execution.endedAt - execution.startedAt : 'n/a'} truncated=${execution.truncated}`
+      );
+    },
+  });
+  context.subscriptions.push(...recorderSubs);
+
+  return {
+    getLogLines: () => logLines.slice(),
+    store,
+    treeProvider,
+    context,
+  };
+}
+
+export function deactivate(): void {
+  outputChannel = undefined;
+}

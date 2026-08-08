@@ -1,0 +1,121 @@
+import * as vscode from 'vscode';
+import * as crypto from 'crypto';
+import type { Execution } from './types';
+
+export interface RecorderCallbacks {
+  onExecutionRecorded(execution: Execution): void;
+}
+
+interface PendingExecution {
+  id: string;
+  command: string;
+  cwd: string | undefined;
+  startedAt: number;
+  chunks: string[];
+  bytes: number;
+  truncated: boolean;
+  maxBytes: number;
+  /** Resolves once execution.read() has been fully drained. */
+  readDone: Promise<void>;
+}
+
+function getMaxOutputBytes(): number {
+  const value = vscode.workspace.getConfiguration('truthlog').get<number>('maxOutputBytes', 102400);
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 102400;
+}
+
+/**
+ * Appends `chunk` to entry.chunks, respecting entry.maxBytes (measured in UTF-8
+ * bytes, since maxOutputBytes is a byte budget, not a character-count budget).
+ * Sets entry.truncated once the budget is exceeded and stops storing further text.
+ */
+function appendCapped(entry: PendingExecution, chunk: string): void {
+  if (entry.truncated) {
+    return;
+  }
+  const chunkBytes = Buffer.byteLength(chunk, 'utf8');
+  if (entry.bytes + chunkBytes <= entry.maxBytes) {
+    entry.chunks.push(chunk);
+    entry.bytes += chunkBytes;
+    return;
+  }
+  const remaining = entry.maxBytes - entry.bytes;
+  if (remaining > 0) {
+    const partial = Buffer.from(chunk, 'utf8').subarray(0, remaining).toString('utf8');
+    entry.chunks.push(partial);
+    entry.bytes += Buffer.byteLength(partial, 'utf8');
+  }
+  entry.truncated = true;
+}
+
+async function drain(execution: vscode.TerminalShellExecution, entry: PendingExecution): Promise<void> {
+  try {
+    for await (const chunk of execution.read()) {
+      appendCapped(entry, chunk);
+    }
+  } catch (err) {
+    // Reading can fail if the terminal is closed mid-command; don't lose what
+    // was captured so far, just note the failure in the log.
+    appendCapped(entry, `\n[TruthLog: error reading output: ${String(err)}]`);
+  }
+}
+
+/**
+ * Wires the Terminal Shell Integration start/end events and buffers raw
+ * output per execution. Critical ordering requirement: execution.read() must
+ * be consumed starting on the START event, not the END event, or the stream
+ * is already gone and output comes back empty.
+ */
+export function createRecorder(callbacks: RecorderCallbacks): vscode.Disposable[] {
+  const pending = new Map<vscode.TerminalShellExecution, PendingExecution>();
+
+  const startSub = vscode.window.onDidStartTerminalShellExecution(
+    (e: vscode.TerminalShellExecutionStartEvent) => {
+      const entry: PendingExecution = {
+        id: crypto.randomUUID(),
+        command: e.execution.commandLine.value,
+        cwd: e.execution.cwd?.fsPath,
+        startedAt: Date.now(),
+        chunks: [],
+        bytes: 0,
+        truncated: false,
+        maxBytes: getMaxOutputBytes(),
+        readDone: Promise.resolve(),
+      };
+      // Start consuming immediately; store the drain promise so the END
+      // handler can await full drainage before finalizing the record.
+      entry.readDone = drain(e.execution, entry);
+      pending.set(e.execution, entry);
+    }
+  );
+
+  const endSub = vscode.window.onDidEndTerminalShellExecution(
+    (e: vscode.TerminalShellExecutionEndEvent) => {
+      const entry = pending.get(e.execution);
+      pending.delete(e.execution);
+
+      void (async () => {
+        if (entry) {
+          // The END event can fire slightly before the read() async
+          // iterable finishes draining; wait for it so output isn't cut off.
+          await entry.readDone.catch(() => undefined);
+        }
+
+        const execution: Execution = {
+          id: entry?.id ?? crypto.randomUUID(),
+          command: e.execution.commandLine.value,
+          cwd: entry?.cwd,
+          exitCode: e.exitCode,
+          startedAt: entry?.startedAt ?? Date.now(),
+          endedAt: Date.now(),
+          output: entry ? entry.chunks.join('') : '',
+          truncated: entry?.truncated ?? false,
+        };
+
+        callbacks.onExecutionRecorded(execution);
+      })();
+    }
+  );
+
+  return [startSub, endSub];
+}

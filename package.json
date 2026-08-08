@@ -1,0 +1,112 @@
+{
+  "name": "truthlog",
+  "displayName": "TruthLog",
+  "description": "See the real exit code of every terminal command, so you never have to trust an AI agent's summary again.",
+  "version": "0.1.0",
+  "publisher": "abhijeet",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thegoodengineer/truthlog.git"
+  },
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "terminal",
+    "exit code",
+    "ai agent",
+    "shell integration",
+    "truth"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "truthlog",
+          "title": "TruthLog",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "truthlog": [
+        {
+          "id": "truthlog.history",
+          "name": "History",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "truthlog.clear",
+        "title": "TruthLog: Clear History",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "truthlog.toggleFailuresOnly",
+        "title": "TruthLog: Toggle Failures Only",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "truthlog.openOutput",
+        "title": "TruthLog: Open Output"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "truthlog.clear",
+          "when": "view == truthlog.history",
+          "group": "navigation"
+        },
+        {
+          "command": "truthlog.toggleFailuresOnly",
+          "when": "view == truthlog.history",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "TruthLog",
+      "properties": {
+        "truthlog.maxEntries": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "description": "Maximum number of terminal command executions to keep in history."
+        },
+        "truthlog.maxOutputBytes": {
+          "type": "number",
+          "default": 102400,
+          "minimum": 1024,
+          "description": "Maximum number of bytes of stdout/stderr to retain per command. Output beyond this is truncated."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node ./out/test/runTest.js",
+    "test:disabled": "node ./out/test/runTestDisabled.js"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.93.0",
+    "@types/node": "^22.0.0",
+    "@types/mocha": "^10.0.0",
+    "@vscode/test-electron": "^2.4.0",
+    "mocha": "^10.0.0",
+    "typescript": "^5.5.0"
+  }
+}
