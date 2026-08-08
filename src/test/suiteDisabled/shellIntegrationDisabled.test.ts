@@ -17,7 +17,7 @@ describe('VERIFICATION CHECKLIST: shell integration disabled', () => {
     assert.ok(ext, 'extension not found');
 
     // The real assertion here: activate() runs to completion and returns
-    // normally instead of throwing. That IS "no crash" — if this line
+    // normally instead of throwing. That IS "no crash" - if this line
     // throws or the process dies, the test (and the whole run) fails.
     const api = ext.isActive ? ext.exports : await ext.activate();
     assert.ok(api, 'activate() should return normally even with shell integration disabled');

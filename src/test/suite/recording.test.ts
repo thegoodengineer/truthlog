@@ -149,7 +149,7 @@ describe('TruthLog recording pipeline (steps 4-9)', function () {
     const pass = await runAndWaitForRecord(api.store, shellIntegration, 'echo tree-pass');
     // NOTE: not asserting a specific non-zero code here. VS Code's own
     // shellIntegration.ps1 computes the reported exit code as
-    // `[int]!$global:?` (see Global:Prompt) — a 0/1 boolean, not
+    // `[int]!$global:?` (see Global:Prompt) - a 0/1 boolean, not
     // $LASTEXITCODE. On PowerShell terminals every failing command reports
     // exitCode 1 regardless of its real code; pass/fail (0 vs non-zero) is
     // still 100% reliable, which is what TruthLog's icon colour depends on.
@@ -221,7 +221,7 @@ describe('TruthLog recording pipeline (steps 4-9)', function () {
     assert.ok(text.includes(execution.command), 'document should show the command');
     assert.ok(text.includes(marker), 'document should show the full raw output');
 
-    // NOTE: TextEditor.edit() is NOT a valid way to test read-only-ness —
+    // NOTE: TextEditor.edit() is NOT a valid way to test read-only-ness -
     // verified empirically that it succeeds regardless of scheme/readonly
     // status (tried against both TextDocumentContentProvider and a
     // FileSystemProvider registered with isReadonly:true; same result both

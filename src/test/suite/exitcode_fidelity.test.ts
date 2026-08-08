@@ -44,7 +44,7 @@ async function runAndGetExitCode(
  * DOCUMENTED UPSTREAM LIMITATION, not a TruthLog bug:
  *
  * VS Code's own shellIntegration.ps1 reports the command's exit code as
- * `$FakeCode = [int]!$global:?` (see its Global:Prompt hook) — a 0/1 boolean
+ * `$FakeCode = [int]!$global:?` (see its Global:Prompt hook) - a 0/1 boolean
  * derived from PowerShell's automatic $? success flag, not $LASTEXITCODE.
  * That means on a PowerShell-integrated terminal, every failing command is
  * reported to onDidEndTerminalShellExecution as exitCode 1, regardless of
@@ -86,7 +86,7 @@ describe('Documented limitation: PowerShell shell integration exit code fidelity
         exitCode,
         1,
         `expected VS Code's pwsh integration to collapse process.exit(${code}) to 1 ` +
-          `(if this now fails with the real code, the upstream limitation was fixed — ` +
+          `(if this now fails with the real code, the upstream limitation was fixed - ` +
           `update recording.test.ts's assumptions and the README accordingly)`
       );
     }

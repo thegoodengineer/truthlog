@@ -116,7 +116,7 @@ function watchForMissingShellIntegration(): vscode.Disposable[] {
         shellType === 'cmd'
           ? "TruthLog can't record commands in this terminal: VS Code's shell integration does not " +
             'support cmd.exe. Open a new terminal with PowerShell, bash, zsh, or fish instead.'
-          : "TruthLog can't record commands in this terminal — shell integration never activated " +
+          : "TruthLog can't record commands in this terminal - shell integration never activated " +
             `(detected shell: ${shellType ?? 'unknown'}). Try a different terminal profile.`;
       void vscode.window.showWarningMessage(message);
     }, 5000);
@@ -149,7 +149,7 @@ function idFromUri(uri: vscode.Uri): string {
  * integration test proved TextEditor.edit() still succeeds against it (the
  * readonly guarantee there is weaker than it sounds). A readonly
  * FileSystemProvider sets FilePermission.Readonly at the model level, which
- * genuinely rejects edits — verified the same way, by trying to edit one.
+ * genuinely rejects edits - verified the same way, by trying to edit one.
  */
 class OutputFileSystemProvider implements vscode.FileSystemProvider {
   private readonly _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();

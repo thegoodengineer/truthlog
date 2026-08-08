@@ -20,7 +20,7 @@ describe('TruthLog shell execution capture (checkpoint)', () => {
       const shellIntegration = await waitForShellIntegration(terminal, 15000);
       assert.ok(
         shellIntegration,
-        'terminal.shellIntegration never became available — is terminal.integrated.shellIntegration.enabled on?'
+        'terminal.shellIntegration never became available - is terminal.integrated.shellIntegration.enabled on?'
       );
       console.log('STEP: shell integration acquired');
 
