@@ -10,6 +10,8 @@ interface PendingExecution {
   id: string;
   command: string;
   cwd: string | undefined;
+  /** Needed to finalize this execution if its terminal closes while it runs. */
+  terminal: vscode.Terminal;
   startedAt: number;
   chunks: string[];
   bytes: number;
@@ -75,6 +77,7 @@ export function createRecorder(callbacks: RecorderCallbacks): vscode.Disposable[
         id: crypto.randomUUID(),
         command: e.execution.commandLine.value,
         cwd: e.execution.cwd?.fsPath,
+        terminal: e.terminal,
         startedAt: Date.now(),
         chunks: [],
         bytes: 0,
@@ -117,5 +120,53 @@ export function createRecorder(callbacks: RecorderCallbacks): vscode.Disposable[
     }
   );
 
-  return [startSub, endSub];
+  /**
+   * Killing a terminal while a command is still running fires no end event, so
+   * without this the execution sits in `pending` forever: never recorded, its
+   * buffered output never released. The command ran, printed, and left no row.
+   *
+   * That is the one outcome this extension exists to prevent, and it is not an
+   * exotic case: cancelling a slow build or test run by closing its terminal is
+   * ordinary, and it is a common way for an agent to abandon a command that is
+   * taking too long. Record what was captured, with exitCode undefined, which
+   * already renders as the neutral grey "unknown" row. Saying "this ran and I
+   * never saw how it ended" is the honest answer; showing nothing is not.
+   */
+  const closeSub = vscode.window.onDidCloseTerminal((terminal: vscode.Terminal) => {
+    for (const [execution, entry] of [...pending]) {
+      if (entry.terminal !== terminal) {
+        continue;
+      }
+      pending.delete(execution);
+
+      void (async () => {
+        // Bounded, unlike the end handler's wait: read() may never finish on a
+        // terminal that no longer exists, and a record that arrives with
+        // slightly clipped output beats one that never arrives at all.
+        await Promise.race([
+          entry.readDone.catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, 1000)),
+        ]);
+
+        appendCapped(entry, '\n[TruthLog: terminal closed before this command finished; exit code never reported]');
+
+        callbacks.onExecutionRecorded({
+          id: entry.id,
+          command: entry.command,
+          cwd: entry.cwd,
+          exitCode: undefined,
+          startedAt: entry.startedAt,
+          endedAt: Date.now(),
+          output: entry.chunks.join(''),
+          truncated: entry.truncated,
+        });
+      })();
+    }
+  });
+
+  // Nothing is recorded on the way out: the window is going away and a write
+  // racing deactivation is not worth the risk. Just release the buffers.
+  const pendingCleanup = new vscode.Disposable(() => pending.clear());
+
+  return [startSub, endSub, closeSub, pendingCleanup];
 }
