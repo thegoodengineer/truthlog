@@ -14,6 +14,13 @@ describe('cmd.exe shell integration detection', function () {
   this.timeout(20000);
 
   it('warns once shell integration never activates for a real cmd.exe terminal', async function () {
+    if (process.platform !== 'win32') {
+      // There is no cmd.exe to open elsewhere: the terminal falls back to the
+      // platform default, shell integration activates normally, and the
+      // absence of a warning says nothing about the detection this covers.
+      this.skip();
+    }
+
     const ext = vscode.extensions.getExtension<TruthLogTestApi>('abhijeet.truthlog');
     assert.ok(ext, 'extension not found');
     const api = ext.isActive ? ext.exports : await ext.activate();
