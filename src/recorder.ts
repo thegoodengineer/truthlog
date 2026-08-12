@@ -25,6 +25,40 @@ function getMaxOutputBytes(): number {
 }
 
 /**
+ * The largest cut point at or below `maxBytes` that does not land inside a
+ * multi-byte UTF-8 sequence. Cutting a byte budget blindly splits whatever
+ * character straddles the boundary, and decoding half a sequence yields U+FFFD
+ * (the replacement character): a byte that was never in the command's output.
+ * Backing up over continuation bytes (10xxxxxx) lands on a character boundary,
+ * so the retained text is always a true prefix of what the command printed.
+ */
+function utf8BoundaryBefore(buffer: Buffer, maxBytes: number): number {
+  let end = Math.min(maxBytes, buffer.length);
+  if (end >= buffer.length) {
+    return end;
+  }
+  while (end > 0 && (buffer[end] & 0xc0) === 0x80) {
+    end--;
+  }
+  return end;
+}
+
+/**
+ * Takes the longest prefix of `chunk` that fits in `maxBytes` UTF-8 bytes
+ * without splitting a character. Exported for tests.
+ */
+export function sliceUtf8(chunk: string, maxBytes: number): string {
+  if (maxBytes <= 0) {
+    return '';
+  }
+  const buffer = Buffer.from(chunk, 'utf8');
+  if (buffer.length <= maxBytes) {
+    return chunk;
+  }
+  return buffer.subarray(0, utf8BoundaryBefore(buffer, maxBytes)).toString('utf8');
+}
+
+/**
  * Appends `chunk` to entry.chunks, respecting entry.maxBytes (measured in UTF-8
  * bytes, since maxOutputBytes is a byte budget, not a character-count budget).
  * Sets entry.truncated once the budget is exceeded and stops storing further text.
@@ -41,9 +75,11 @@ function appendCapped(entry: PendingExecution, chunk: string): void {
   }
   const remaining = entry.maxBytes - entry.bytes;
   if (remaining > 0) {
-    const partial = Buffer.from(chunk, 'utf8').subarray(0, remaining).toString('utf8');
-    entry.chunks.push(partial);
-    entry.bytes += Buffer.byteLength(partial, 'utf8');
+    const partial = sliceUtf8(chunk, remaining);
+    if (partial.length > 0) {
+      entry.chunks.push(partial);
+      entry.bytes += Buffer.byteLength(partial, 'utf8');
+    }
   }
   entry.truncated = true;
 }
