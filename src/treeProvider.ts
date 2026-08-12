@@ -45,7 +45,10 @@ export class TruthLogTreeProvider implements vscode.TreeDataProvider<Execution> 
       return []; // flat list, no nesting
     }
     const all = this.store.getAll();
-    return this.failuresOnly ? all.filter((e) => e.exitCode !== 0) : all.slice();
+    // Only genuine failures: an unknown exit code is not evidence of failure,
+    // and showing it under a "failures only" filter would be the kind of
+    // confident-but-wrong claim this extension exists to catch.
+    return this.failuresOnly ? all.filter((e) => statusOf(e) === 'fail') : all.slice();
   }
 }
 
