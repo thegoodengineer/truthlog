@@ -33,7 +33,19 @@ export class ExecutionStore {
   }
 
   add(execution: Execution): void {
-    this.executions.unshift(execution);
+    // Not unshift: the recorder finalizes an execution only after its output
+    // stream has finished draining, so records arrive in drain-completion
+    // order, which is neither the order the commands ran in nor the order
+    // they finished in. Two terminals working at once are enough to put an
+    // older command above a newer one. Insert by start time so the list means
+    // what the view claims it means, newest first, and so trimming to
+    // maxEntries drops the genuinely oldest entry.
+    const index = this.executions.findIndex((e) => e.startedAt <= execution.startedAt);
+    if (index === -1) {
+      this.executions.push(execution);
+    } else {
+      this.executions.splice(index, 0, execution);
+    }
     const max = getMaxEntries();
     if (this.executions.length > max) {
       this.executions.length = max;
