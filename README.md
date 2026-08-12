@@ -75,6 +75,14 @@ npm run compile
 npm test   # launches a real VS Code Extension Development Host and runs the integration suite
 ```
 
+`npm test` downloads and caches a VS Code build the first time it runs. To reuse a copy you already have instead, point `TRUTHLOG_TEST_VSCODE_PATH` at its executable:
+
+```bash
+TRUTHLOG_TEST_VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Electron" npm test
+```
+
+Both jobs run on every pull request via [GitHub Actions](.github/workflows/ci.yml): a build on Linux, Windows and macOS, and the integration suite under `xvfb` on Linux.
+
 ## License
 
 [MIT](LICENSE) © Abhijeet

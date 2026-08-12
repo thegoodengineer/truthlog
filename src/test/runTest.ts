@@ -3,18 +3,17 @@ import { runTests } from '@vscode/test-electron';
 
 /**
  * Entry point for `npm test`. Launches a real VS Code Extension Development
- * Host (reusing the machine's existing VS Code install to avoid downloading
- * a second copy) and runs the Mocha suite in src/test/suite against it.
+ * Host and runs the Mocha suite in src/test/suite against it.
  */
 async function main(): Promise<void> {
   try {
     const extensionDevelopmentPath = path.resolve(__dirname, '../../');
     const extensionTestsPath = path.resolve(__dirname, './suite/index');
 
-    // Reuse the locally installed VS Code instead of downloading one.
-    const vscodeExecutablePath =
-      process.env.TRUTHLOG_TEST_VSCODE_PATH ??
-      'C:\\Users\\meeta\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe';
+    // Set TRUTHLOG_TEST_VSCODE_PATH to reuse an existing VS Code install and
+    // skip the download. Left undefined, @vscode/test-electron downloads and
+    // caches a build itself, which is what a fresh clone and CI both need.
+    const vscodeExecutablePath = process.env.TRUTHLOG_TEST_VSCODE_PATH;
 
     await runTests({
       vscodeExecutablePath,

@@ -23,9 +23,8 @@ async function main(): Promise<void> {
       JSON.stringify({ 'terminal.integrated.shellIntegration.enabled': false }, null, 2)
     );
 
-    const vscodeExecutablePath =
-      process.env.TRUTHLOG_TEST_VSCODE_PATH ??
-      'C:\\Users\\meeta\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe';
+    // See runTest.ts: optional, and only to skip the download.
+    const vscodeExecutablePath = process.env.TRUTHLOG_TEST_VSCODE_PATH;
 
     await runTests({
       vscodeExecutablePath,
