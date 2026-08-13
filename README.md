@@ -2,8 +2,9 @@
 
 **AI coding agents frequently misreport terminal results - claiming tests passed when they failed, or a build succeeded when it exited non-zero - so TruthLog records the real exit code and raw output of every terminal command, one glance away from ground truth.**
 
-![TruthLog demo](media/demo.gif)
-<!-- TODO: replace with a real screen recording - sidebar list, a red failing entry, click-to-open raw output. -->
+<!-- TODO: add a screen recording here (media/demo.gif) - sidebar list, a red failing entry,
+     click-to-open raw output. Kept as a comment until the file exists, because an <img> for a
+     missing file renders as a broken image on GitHub and on the Marketplace page. -->
 
 ## Requirement: Shell Integration must be enabled
 
