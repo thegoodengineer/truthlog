@@ -62,13 +62,21 @@ describe('Documented limitation: PowerShell shell integration exit code fidelity
   let terminal: vscode.Terminal;
   let shellIntegration: vscode.TerminalShellIntegration;
 
-  before(async () => {
+  before(async function () {
+    if (process.platform !== 'win32') {
+      // The collapsing is specific to VS Code's shellIntegration.ps1, and
+      // PowerShell is only the default profile on Windows. Running this
+      // against bash asserts the opposite of what bash does: it reports the
+      // real code, which is exactly what the README says it does.
+      this.skip();
+    }
     terminal = vscode.window.createTerminal({ name: 'exitcode-fidelity' });
     shellIntegration = await waitForShellIntegration(terminal, 20000);
   });
 
   after(() => {
-    terminal.dispose();
+    // after hooks still run when before() skips, and there is no terminal then.
+    terminal?.dispose();
   });
 
   it('exit 0 is always reported faithfully', async () => {

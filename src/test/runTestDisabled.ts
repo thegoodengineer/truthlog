@@ -23,9 +23,8 @@ async function main(): Promise<void> {
       JSON.stringify({ 'terminal.integrated.shellIntegration.enabled': false }, null, 2)
     );
 
-    const vscodeExecutablePath =
-      process.env.TRUTHLOG_TEST_VSCODE_PATH ??
-      'C:\\Users\\meeta\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe';
+    // See runTest.ts: optional, and only to skip the download.
+    const vscodeExecutablePath = process.env.TRUTHLOG_TEST_VSCODE_PATH;
 
     await runTests({
       vscodeExecutablePath,
@@ -39,7 +38,17 @@ async function main(): Promise<void> {
       ],
     });
 
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    // VS Code can still hold handles inside the profile directory for a moment
+    // after the host exits. On Windows that makes rmSync throw EPERM, which
+    // fails a run whose tests all passed: exactly the kind of misreported exit
+    // code this extension exists to catch. Retry briefly, and if the directory
+    // still will not go, say so and leave it to the OS temp sweeper rather than
+    // turning a clean run red.
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch (err) {
+      console.warn(`Tests passed. Could not remove the temporary profile at ${userDataDir}: ${String(err)}`);
+    }
   } catch (err) {
     console.error('Failed to run disabled-shell-integration test');
     console.error(err);
