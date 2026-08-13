@@ -33,6 +33,16 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # @vscode/test-electron downloads a VS Code build into .vscode-test on
+      # first run. Without this, every job re-downloads it, so any network blip
+      # on the runner fails a run that has nothing wrong with it: the first
+      # merge to main went red on ENETUNREACH mid-download and passed on retry.
+      # A red build nobody trusts is worse than a slow one.
+      - uses: actions/cache@v4
+        with:
+          path: .vscode-test
+          key: vscode-test-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: vscode-test-${{ runner.os }}-
       # The suite drives a real Extension Development Host, which needs a
       # display; xvfb-run supplies a virtual one on the headless runner.
       - run: xvfb-run -a npm test
