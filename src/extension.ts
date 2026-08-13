@@ -128,7 +128,18 @@ function watchForMissingShellIntegration(): vscode.Disposable[] {
   );
   const closeSub = vscode.window.onDidCloseTerminal((terminal: vscode.Terminal) => clearPending(terminal));
 
-  return [openSub, changeSub, closeSub];
+  // Disposing the subscriptions stops new checks being scheduled but says
+  // nothing about the ones already in flight: a timer armed seconds before
+  // deactivation would still fire, log against a torn-down channel and pop a
+  // warning about an extension that is no longer running. Cancel them.
+  const pendingCleanup = new vscode.Disposable(() => {
+    for (const timeout of pendingChecks.values()) {
+      clearTimeout(timeout);
+    }
+    pendingChecks.clear();
+  });
+
+  return [openSub, changeSub, closeSub, pendingCleanup];
 }
 
 function formatDurationLong(ms: number): string {
