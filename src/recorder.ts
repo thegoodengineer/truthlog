@@ -87,6 +87,31 @@ function appendCapped(entry: PendingExecution, chunk: string): void {
 }
 
 /**
+ * Resolves once `promise` settles, or after `timeoutMs` elapses, whichever
+ * comes first - swallowing a rejection either way, since callers only care
+ * that the wait ended, not why. Used to bound the wait on `entry.readDone`
+ * before finalizing a record: `read()` may never finish (e.g. a
+ * backgrounded/detached child process keeping the terminal's output stream
+ * open after the shell reports the command ended, or a terminal that's gone
+ * by the time its stream is read), and a record that arrives with slightly
+ * clipped output beats one that never arrives at all.
+ *
+ * Exported for tests: forcing a genuine TerminalShellExecution.read() to
+ * hang isn't something this test harness can do from outside VS Code's own
+ * shell integration implementation, so the bounded-wait behavior itself is
+ * regression-tested directly here instead.
+ */
+export function waitAtMost(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  return Promise.race([
+    promise.then(
+      () => undefined,
+      () => undefined
+    ),
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
+/**
  * Appends one of TruthLog's own diagnostic notes (e.g. "terminal closed
  * before this command finished") unconditionally, bypassing the maxBytes cap
  * that appendCapped enforces for the command's own output. These notes are
@@ -153,7 +178,11 @@ export function createRecorder(callbacks: RecorderCallbacks): vscode.Disposable[
         if (entry) {
           // The END event can fire slightly before the read() async
           // iterable finishes draining; wait for it so output isn't cut off.
-          await entry.readDone.catch(() => undefined);
+          // Bounded, like closeSub's wait below, for the same reason: the
+          // shell has already given us a real exit code here, so there is no
+          // excuse for a slow-to-drain (or stuck) read() to make this row
+          // never appear at all.
+          await waitAtMost(entry.readDone, 1000);
         }
 
         const execution: Execution = {
