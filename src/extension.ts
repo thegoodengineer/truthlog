@@ -231,6 +231,27 @@ function renderOutputDocument(execution: Execution): string {
   return `${header}\n${execution.output}`;
 }
 
+/**
+ * Wraps renderOutputDocument()'s existing header+output formatting in a
+ * fenced code block, so pasting it into a chat with an AI agent (the
+ * motivating use case: pasting back the ground truth to correct a false
+ * claim) renders as a single readable block instead of losing its layout to
+ * markdown reflow.
+ */
+function renderAsMarkdown(execution: Execution): string {
+  return '```\n' + renderOutputDocument(execution) + '\n```';
+}
+
+function executionIdFromCommandArg(arg: unknown): string | undefined {
+  if (typeof arg === 'string') {
+    return arg;
+  }
+  if (typeof arg === 'object' && arg !== null && typeof (arg as { id?: unknown }).id === 'string') {
+    return (arg as { id: string }).id;
+  }
+  return undefined;
+}
+
 export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
   outputChannel = vscode.window.createOutputChannel('TruthLog');
   context.subscriptions.push(outputChannel);
@@ -266,6 +287,25 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
       const uri = vscode.Uri.parse(`${OUTPUT_VIEWER_SCHEME}:/${id}.log`);
       const doc = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(doc, { preview: true });
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('truthlog.copyAsMarkdown', async (arg: unknown) => {
+      const id = executionIdFromCommandArg(arg);
+      if (id === undefined) {
+        log(`WARNING truthlog.copyAsMarkdown called without a valid execution: ${JSON.stringify(arg)}`);
+        return;
+      }
+      const execution = store.getById(id);
+      if (!execution) {
+        log(`WARNING truthlog.copyAsMarkdown: execution "${id}" is no longer in history.`);
+        void vscode.window.showWarningMessage(
+          'TruthLog: that execution is no longer in history (it was cleared or trimmed).'
+        );
+        return;
+      }
+      await vscode.env.clipboard.writeText(renderAsMarkdown(execution));
     })
   );
 

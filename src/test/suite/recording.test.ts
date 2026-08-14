@@ -240,6 +240,43 @@ describe('TruthLog recording pipeline (steps 4-9)', function () {
     }
   });
 
+  it('step 7b: truthlog.copyAsMarkdown copies command, exit code, and output as a fenced block', async () => {
+    const marker = 'TRUTHLOG_COPY_AS_MARKDOWN_MARKER';
+    const execution = await runAndWaitForRecord(
+      api.store,
+      shellIntegration,
+      `node -e "console.log('${marker}')"`
+    );
+
+    // Real invocations come from the tree's right-click context menu, which
+    // VS Code invokes with the whole selected Execution element (not just
+    // its id) as the command argument - unlike truthlog.openOutput, which is
+    // wired to a manually-specified id via item.command.arguments.
+    await vscode.commands.executeCommand('truthlog.copyAsMarkdown', execution);
+
+    const clipboardText = await vscode.env.clipboard.readText();
+    console.log('RAW clipboard text after truthlog.copyAsMarkdown:', JSON.stringify(clipboardText));
+
+    assert.ok(clipboardText.startsWith('```\n'), 'expected the copied text to be a fenced markdown code block');
+    assert.ok(clipboardText.trim().endsWith('```'), 'expected the fenced code block to be closed');
+    assert.ok(clipboardText.includes(execution.command), 'expected the copied text to include the command');
+    assert.ok(clipboardText.includes('exit code:   0'), 'expected the copied text to include the exit code');
+    assert.ok(clipboardText.includes(marker), 'expected the copied text to include the raw output');
+  });
+
+  it('step 7c: truthlog.copyAsMarkdown also accepts a bare execution id', async () => {
+    const execution = await runAndWaitForRecord(api.store, shellIntegration, 'echo copy-by-id');
+    await vscode.env.clipboard.writeText(''); // reset so a stale value can't produce a false pass
+
+    await vscode.commands.executeCommand('truthlog.copyAsMarkdown', execution.id);
+
+    const clipboardText = await vscode.env.clipboard.readText();
+    assert.ok(
+      clipboardText.includes('echo copy-by-id'),
+      `expected copying by bare id to copy the right execution, got: ${JSON.stringify(clipboardText)}`
+    );
+  });
+
   it('step 8: truthlog.toggleFailuresOnly filters the tree to non-zero exits', async () => {
     const pass = await runAndWaitForRecord(api.store, shellIntegration, 'echo filter-pass');
     const fail = await runAndWaitForRecord(api.store, shellIntegration, 'node -e "process.exit(2)"');
