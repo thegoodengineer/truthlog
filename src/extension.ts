@@ -240,7 +240,7 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
   checkShellIntegrationEnabled(context);
   context.subscriptions.push(...watchForMissingShellIntegration());
 
-  const store = new ExecutionStore(context);
+  const store = new ExecutionStore(context, log);
   const treeProvider = new TruthLogTreeProvider(store);
 
   const treeView = vscode.window.createTreeView('truthlog.history', {
