@@ -8,6 +8,23 @@ function getMaxEntries(): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 50;
 }
 
+function isExecution(value: unknown): value is Execution {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const e = value as Record<string, unknown>;
+  return (
+    typeof e.id === 'string' &&
+    typeof e.command === 'string' &&
+    (e.cwd === undefined || typeof e.cwd === 'string') &&
+    (e.exitCode === undefined || typeof e.exitCode === 'number') &&
+    typeof e.startedAt === 'number' &&
+    (e.endedAt === undefined || typeof e.endedAt === 'number') &&
+    typeof e.output === 'string' &&
+    typeof e.truncated === 'boolean'
+  );
+}
+
 /**
  * Holds recorded executions in memory, newest first, persisted to
  * workspaceState so history survives a window reload. Enforces
@@ -20,8 +37,35 @@ export class ExecutionStore {
   private readonly _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
 
-  constructor(private readonly context: vscode.ExtensionContext) {
-    this.executions = context.workspaceState.get<Execution[]>(STORAGE_KEY, []);
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly onWarning?: (message: string) => void
+  ) {
+    this.executions = this.loadPersisted();
+  }
+
+  /**
+   * Memento.get<T>() is a compile-time cast, not a runtime check: it returns
+   * whatever is actually stored under the key, however it got there
+   * (corrupted state, a Settings Sync merge conflict, a future version of
+   * TruthLog changing the Execution shape and the user downgrading, ...).
+   * Every store method below assumes an array of well-formed Executions, so
+   * trusting that blindly would let a single corrupt read crash the sidebar
+   * the moment the tree view renders. Validate instead, and if it doesn't
+   * hold up, reset to empty and say so - the same "don't pretend, don't
+   * crash" rule this codebase already applies elsewhere (see
+   * checkShellIntegrationEnabled in extension.ts).
+   */
+  private loadPersisted(): Execution[] {
+    const raw = this.context.workspaceState.get<unknown>(STORAGE_KEY, []);
+    if (Array.isArray(raw) && raw.every(isExecution)) {
+      return raw;
+    }
+    this.onWarning?.(
+      `WARNING truthlog.executions in workspaceState was not a valid array of executions ` +
+        `(got ${JSON.stringify(raw)?.slice(0, 200)}); history has been reset to empty.`
+    );
+    return [];
   }
 
   getAll(): readonly Execution[] {

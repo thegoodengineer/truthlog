@@ -111,6 +111,22 @@ export function waitAtMost(promise: Promise<unknown>, timeoutMs: number): Promis
   ]);
 }
 
+/**
+ * Appends one of TruthLog's own diagnostic notes (e.g. "terminal closed
+ * before this command finished") unconditionally, bypassing the maxBytes cap
+ * that appendCapped enforces for the command's own output. These notes are
+ * small, fixed strings explaining an abnormal ending, not more of the
+ * command's output competing for the same budget - if the real output already
+ * filled entry.maxBytes, the note must still land, or TruthLog silently drops
+ * the one piece of information that explains why the record looks the way it
+ * does. That is exactly the "silently record nothing and pretend everything
+ * is fine" failure this extension exists to avoid.
+ */
+function appendNote(entry: PendingExecution, note: string): void {
+  entry.chunks.push(note);
+  entry.bytes += Buffer.byteLength(note, 'utf8');
+}
+
 async function drain(execution: vscode.TerminalShellExecution, entry: PendingExecution): Promise<void> {
   try {
     for await (const chunk of execution.read()) {
@@ -119,7 +135,7 @@ async function drain(execution: vscode.TerminalShellExecution, entry: PendingExe
   } catch (err) {
     // Reading can fail if the terminal is closed mid-command; don't lose what
     // was captured so far, just note the failure in the log.
-    appendCapped(entry, `\n[TruthLog: error reading output: ${String(err)}]`);
+    appendNote(entry, `\n[TruthLog: error reading output: ${String(err)}]`);
   }
 }
 
@@ -213,7 +229,7 @@ export function createRecorder(callbacks: RecorderCallbacks): vscode.Disposable[
           new Promise((resolve) => setTimeout(resolve, 1000)),
         ]);
 
-        appendCapped(entry, '\n[TruthLog: terminal closed before this command finished; exit code never reported]');
+        appendNote(entry, '\n[TruthLog: terminal closed before this command finished; exit code never reported]');
 
         callbacks.onExecutionRecorded({
           id: entry.id,

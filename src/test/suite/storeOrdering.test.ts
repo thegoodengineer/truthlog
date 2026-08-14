@@ -81,3 +81,83 @@ describe('history ordering', () => {
     );
   });
 });
+
+/**
+ * Regression tests for the bug where ExecutionStore trusted
+ * workspaceState.get<Execution[]>() completely, with no runtime check. A
+ * corrupted or unexpectedly-shaped persisted value would crash the first
+ * store method that assumed an array (add()'s findIndex/push/splice,
+ * treeProvider.getChildren()'s filter/slice) the moment the tree view
+ * rendered after activation, with no diagnostic explaining why.
+ */
+describe('loading persisted history', () => {
+  function fakeContextWithSeed(seed: unknown): vscode.ExtensionContext {
+    const ctx = fakeContext();
+    // fakeContext()'s update() has no await before its Map.set(), so this
+    // takes effect synchronously - no need to await it before constructing
+    // the store on the next line.
+    void ctx.workspaceState.update('truthlog.executions', seed);
+    return ctx;
+  }
+
+  it('resets to empty and warns when persisted data is not an array', () => {
+    const warnings: string[] = [];
+    const store = new ExecutionStore(fakeContextWithSeed('not-an-array'), (w) => warnings.push(w));
+
+    assert.deepStrictEqual(store.getAll(), []);
+    assert.ok(
+      warnings.some((w) => w.includes('reset to empty')),
+      `expected a warning explaining the reset, got: ${JSON.stringify(warnings)}`
+    );
+  });
+
+  it('resets to empty and warns when persisted data is null', () => {
+    const warnings: string[] = [];
+    const store = new ExecutionStore(fakeContextWithSeed(null), (w) => warnings.push(w));
+
+    assert.deepStrictEqual(store.getAll(), []);
+    assert.strictEqual(warnings.length, 1);
+  });
+
+  it('resets to empty and warns when persisted data is a non-array object', () => {
+    const warnings: string[] = [];
+    const store = new ExecutionStore(fakeContextWithSeed({ oops: true }), (w) => warnings.push(w));
+
+    assert.deepStrictEqual(store.getAll(), []);
+    assert.strictEqual(warnings.length, 1);
+  });
+
+  it('resets to empty and warns when the array contains malformed entries', () => {
+    const warnings: string[] = [];
+    const store = new ExecutionStore(
+      fakeContextWithSeed([{ id: 'x', command: 'echo hi' /* missing required fields */ }]),
+      (w) => warnings.push(w)
+    );
+
+    assert.deepStrictEqual(store.getAll(), []);
+    assert.strictEqual(warnings.length, 1);
+  });
+
+  it('does not throw and remains fully usable after a corrupt load', () => {
+    const store = new ExecutionStore(fakeContextWithSeed('garbage'));
+
+    assert.doesNotThrow(() => store.add(execution('recovered', 1000)));
+    assert.deepStrictEqual(
+      store.getAll().map((e) => e.command),
+      ['recovered']
+    );
+  });
+
+  it('loads normally, without warning, when persisted data is well-formed', () => {
+    const warnings: string[] = [];
+    const store = new ExecutionStore(fakeContextWithSeed([execution('previous', 1000)]), (w) =>
+      warnings.push(w)
+    );
+
+    assert.deepStrictEqual(
+      store.getAll().map((e) => e.command),
+      ['previous']
+    );
+    assert.strictEqual(warnings.length, 0, 'well-formed persisted data should not trigger a warning');
+  });
+});
