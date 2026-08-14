@@ -59,6 +59,11 @@
       {
         "command": "truthlog.openOutput",
         "title": "TruthLog: Open Output"
+      },
+      {
+        "command": "truthlog.copyAsMarkdown",
+        "title": "TruthLog: Copy as Markdown",
+        "icon": "$(copy)"
       }
     ],
     "menus": {
@@ -66,6 +71,17 @@
         {
           "command": "truthlog.openOutput",
           "when": "false"
+        },
+        {
+          "command": "truthlog.copyAsMarkdown",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "truthlog.copyAsMarkdown",
+          "when": "view == truthlog.history",
+          "group": "1_copy"
         }
       ],
       "view/title": [
