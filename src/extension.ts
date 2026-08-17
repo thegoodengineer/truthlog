@@ -5,11 +5,37 @@ import { TruthLogTreeProvider } from './treeProvider';
 import type { Execution } from './types';
 
 let outputChannel: vscode.OutputChannel | undefined;
+
+/**
+ * Kept only so integration tests can read back what was logged: VS Code has no
+ * public API for reading an OutputChannel's contents. Bounded because this is
+ * the one structure here with no natural ceiling, unlike history, which
+ * truthlog.maxEntries caps. One line per recorded command means it otherwise
+ * grows for as long as the window is open.
+ *
+ * Well above what any single test inspects, and far below what would matter for
+ * memory. The OutputChannel itself is unaffected and still holds the full log,
+ * which is what a user actually reads.
+ */
+const MAX_LOG_LINES = 5000;
 const logLines: string[] = [];
+
+/**
+ * Appends to a bounded buffer, dropping the oldest lines once it is full.
+ * Exported for tests: driving this through log() itself would mean pushing
+ * thousands of lines into the shared array the other suites read by offset,
+ * which would shift those offsets out from under them.
+ */
+export function appendBounded(lines: string[], line: string, max: number): void {
+  lines.push(line);
+  if (lines.length > max) {
+    lines.splice(0, lines.length - max);
+  }
+}
 
 function log(message: string): void {
   const line = `[${new Date().toISOString()}] ${message}`;
-  logLines.push(line);
+  appendBounded(logLines, line, MAX_LOG_LINES);
   outputChannel?.appendLine(line);
 }
 
@@ -345,4 +371,9 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
 
 export function deactivate(): void {
   outputChannel = undefined;
+  // Module state outlives a deactivate/activate cycle in the same extension
+  // host. Left in place, a reactivated session starts with the previous
+  // session's lines already present, and getLogLines() hands tests both
+  // sessions mixed together.
+  logLines.length = 0;
 }
