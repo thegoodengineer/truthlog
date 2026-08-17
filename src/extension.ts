@@ -153,6 +153,10 @@ function idFromUri(uri: vscode.Uri): string {
   return uri.path.replace(/^\/+/, '').replace(/\.log$/, '');
 }
 
+function uriForExecution(id: string): vscode.Uri {
+  return vscode.Uri.parse(`${OUTPUT_VIEWER_SCHEME}:/${id}.log`);
+}
+
 /**
  * Backs the "click to open output" viewer. Uses FileSystemProvider registered
  * with { isReadonly: true } rather than TextDocumentContentProvider: the
@@ -166,7 +170,41 @@ class OutputFileSystemProvider implements vscode.FileSystemProvider {
   private readonly _onDidChangeFile = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this._onDidChangeFile.event;
 
+  /**
+   * Ids this provider has actually served content for, which is the set that
+   * can have a stale document open against it. Bounded: an id is dropped as
+   * soon as it leaves the store, and while it is in the store it is bounded by
+   * truthlog.maxEntries.
+   */
+  private readonly served = new Set<string>();
+
   constructor(private readonly store: ExecutionStore) {}
+
+  /**
+   * A recorded execution never changes once stored, so the only content change
+   * that can happen is an entry leaving history, via Clear History or the
+   * maxEntries trim. Without firing here, VS Code has no reason to call
+   * readFile again and an open tab keeps showing an execution that is gone.
+   *
+   * Fires Changed rather than Deleted on purpose: readFile already answers for
+   * a missing id with "no longer in history", so the tab re-reads and says so,
+   * which is more useful than having the editor yanked out from under someone
+   * who was reading it. It also keeps this honest in the way the rest of the
+   * codebase is, by explaining the absence instead of just presenting stale
+   * content as current.
+   */
+  refreshRemoved(): void {
+    const events: vscode.FileChangeEvent[] = [];
+    for (const id of this.served) {
+      if (this.store.getById(id) === undefined) {
+        events.push({ type: vscode.FileChangeType.Changed, uri: uriForExecution(id) });
+        this.served.delete(id);
+      }
+    }
+    if (events.length > 0) {
+      this._onDidChangeFile.fire(events);
+    }
+  }
 
   watch(): vscode.Disposable {
     return new vscode.Disposable(() => undefined);
@@ -193,6 +231,7 @@ class OutputFileSystemProvider implements vscode.FileSystemProvider {
 
   readFile(uri: vscode.Uri): Uint8Array {
     const id = idFromUri(uri);
+    this.served.add(id);
     const execution = this.store.getById(id);
     const text = execution
       ? renderOutputDocument(execution)
@@ -270,13 +309,16 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
   context.subscriptions.push(treeView);
 
   // Read-only virtual filesystem backing the "click to open output" view.
+  const outputProvider = new OutputFileSystemProvider(store);
   context.subscriptions.push(
-    vscode.workspace.registerFileSystemProvider(
-      OUTPUT_VIEWER_SCHEME,
-      new OutputFileSystemProvider(store),
-      { isReadonly: true }
-    )
+    vscode.workspace.registerFileSystemProvider(OUTPUT_VIEWER_SCHEME, outputProvider, {
+      isReadonly: true,
+    })
   );
+  // Clearing or trimming history has to reach any tab already open on an entry
+  // that just disappeared, or it keeps rendering content that is no longer
+  // there to back it.
+  context.subscriptions.push(store.onDidChange(() => outputProvider.refreshRemoved()));
 
   context.subscriptions.push(
     vscode.commands.registerCommand('truthlog.openOutput', async (id: unknown) => {
@@ -284,7 +326,7 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
         log(`WARNING truthlog.openOutput called without a valid id: ${JSON.stringify(id)}`);
         return;
       }
-      const uri = vscode.Uri.parse(`${OUTPUT_VIEWER_SCHEME}:/${id}.log`);
+      const uri = uriForExecution(id);
       const doc = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(doc, { preview: true });
     })
