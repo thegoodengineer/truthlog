@@ -2,7 +2,7 @@
   "name": "truthlog",
   "displayName": "TruthLog",
   "description": "See the real exit code of every terminal command, so you never have to trust an AI agent's summary again.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "abhijeet",
   "license": "MIT",
   "repository": {

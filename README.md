@@ -23,7 +23,8 @@ If it's off, TruthLog shows a one-time notification with a button to turn it bac
 - Records every command run in any VS Code integrated terminal: command text, exit code, timestamp, duration, working directory, and full stdout/stderr.
 - Sidebar tree view (**TruthLog** icon in the Activity Bar) lists recent executions, newest first, colour-coded: 🟢 green = exit 0, 🔴 red = non-zero, ⚪ neutral = unknown.
 - Click any entry to open its full raw output in a read-only editor tab.
-- Filter toggle to show failures only.
+- Right-click an entry and **Copy as Markdown** to put the whole record, header and raw output, on the clipboard in a fenced block, ready to paste back at an agent that claimed something else happened.
+- Filter toggle to show failures only. Only non-zero exits count as failures; a command whose exit code was never reported stays out of that list, because unknown is not the same as failed.
 - `TruthLog: Clear History` command from the Command Palette.
 
 ## Install
@@ -36,7 +37,7 @@ If it's off, TruthLog shows a one-time notification with a button to turn it bac
    Or from the command line (replace with the filename you downloaded):
 
    ```bash
-   code --install-extension truthlog-0.1.1.vsix
+   code --install-extension truthlog-0.2.0.vsix
    ```
 
 ### From the Marketplace
@@ -55,6 +56,8 @@ code --install-extension abhijeet.truthlog
 | `truthlog.maxOutputBytes` | `102400` (100 KB) | Maximum bytes of output retained per command. Output beyond this is truncated and flagged. |
 
 ## Known limitations
+
+**A command whose terminal you close mid-run is recorded as unknown.** VS Code fires no end event when a terminal is disposed while a command is still running, so there is no exit code to report. Rather than drop the command from history, which would make it look like nothing ran, TruthLog records what it captured with a neutral grey **unknown** row and a note in the output saying the terminal closed before the command finished. Cancelling a slow build or test run by closing its terminal is ordinary, and a history that quietly omitted those would be the exact failure this extension exists to prevent.
 
 **Exact non-zero exit codes on PowerShell.** On a PowerShell-integrated terminal (the Windows default), VS Code's own `shellIntegration.ps1` computes the exit code it reports as `[int]!$global:?` - a 0/1 boolean derived from PowerShell's success flag, not `$LASTEXITCODE`. This means TruthLog reliably distinguishes **exit 0 (pass) from any non-zero (fail)** - the failure case this extension exists to catch - but a specific non-zero code (e.g. `3`, `127`) will display as `1` on PowerShell, because VS Code's own integration layer discards the real number before TruthLog ever sees it. Bash/zsh integration is not affected by this - `$?` there is the actual exit code. This is an upstream VS Code/PowerShell limitation, not something TruthLog can currently work around without injecting extra commands into your terminal, which it deliberately does not do.
 
