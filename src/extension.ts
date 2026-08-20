@@ -262,6 +262,9 @@ export function activate(context: vscode.ExtensionContext): TruthLogTestApi {
   context.subscriptions.push(...watchForMissingShellIntegration());
 
   const store = new ExecutionStore(context, log);
+  // Persistence is debounced, so a queued write has to survive the window
+  // closing or an extension update in the second after a command finished.
+  context.subscriptions.push(store);
   const treeProvider = new TruthLogTreeProvider(store);
 
   const treeView = vscode.window.createTreeView('truthlog.history', {

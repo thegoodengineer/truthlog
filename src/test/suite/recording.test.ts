@@ -94,6 +94,12 @@ describe('TruthLog recording pipeline (steps 4-9)', function () {
     const cmd = 'echo persistence-check';
     const execution = await runAndWaitForRecord(api.store, shellIntegration, cmd);
 
+    // Persistence is debounced, so the write is queued rather than done on the
+    // command's own path. What survives a reload is unchanged; when it lands is.
+    // flush() is what dispose() runs when the window closes, so awaiting it is
+    // the same guarantee a real reload gets, without a sleep.
+    await api.store.flush();
+
     const raw = api.context.workspaceState.get<Execution[]>('truthlog.executions');
     console.log('RAW workspaceState["truthlog.executions"]:', JSON.stringify(raw));
     assert.ok(raw && raw.length > 0, 'workspaceState did not contain any persisted executions');

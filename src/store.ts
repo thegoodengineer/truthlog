@@ -3,6 +3,12 @@ import type { Execution } from './types';
 
 const STORAGE_KEY = 'truthlog.executions';
 
+/**
+ * How long a write may sit queued. Short enough that a crash loses at most
+ * this much, long enough that a burst of commands collapses into one write.
+ */
+const PERSIST_DEBOUNCE_MS = 1000;
+
 function getMaxEntries(): number {
   const value = vscode.workspace.getConfiguration('truthlog').get<number>('maxEntries', 50);
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 50;
@@ -34,6 +40,7 @@ function isExecution(value: unknown): value is Execution {
  */
 export class ExecutionStore {
   private executions: Execution[];
+  private persistTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
 
@@ -94,14 +101,61 @@ export class ExecutionStore {
     if (this.executions.length > max) {
       this.executions.length = max;
     }
-    void this.persist();
+    this.schedulePersist();
     this._onDidChange.fire();
   }
 
   clear(): void {
     this.executions = [];
-    void this.persist();
+    // Not debounced: clearing is a deliberate, rare, user-initiated act, and
+    // "I cleared it" should be true on disk immediately rather than a second
+    // later.
+    void this.flush();
     this._onDidChange.fire();
+  }
+
+  /**
+   * Queues a write, at most one per PERSIST_DEBOUNCE_MS.
+   *
+   * persist() serializes the whole history, and every entry carries its full
+   * captured output, so with the defaults a write is up to roughly 5 MB
+   * (maxEntries 50 x maxOutputBytes 102400). Doing that on the synchronous
+   * path of every recorded command means the cost scales with the entire
+   * history rather than with the one new entry, on a path that runs constantly
+   * while you work.
+   *
+   * If a write is already queued, this deliberately does not restart the
+   * timer. A trailing debounce that resets on every change would starve
+   * persistence during a burst of commands, which is exactly when there is
+   * most to lose. This way a burst costs one write, and no change waits longer
+   * than the interval.
+   */
+  private schedulePersist(): void {
+    if (this.persistTimer !== undefined) {
+      return;
+    }
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = undefined;
+      void this.persist();
+    }, PERSIST_DEBOUNCE_MS);
+  }
+
+  /** Cancels any queued write and persists now. */
+  async flush(): Promise<void> {
+    if (this.persistTimer !== undefined) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = undefined;
+    }
+    await this.persist();
+  }
+
+  /**
+   * Registered in activate()'s subscriptions so a queued write is not lost to
+   * a window closing or an extension update in the second after a command
+   * finished.
+   */
+  dispose(): void {
+    void this.flush();
   }
 
   private async persist(): Promise<void> {
