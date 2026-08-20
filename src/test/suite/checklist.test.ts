@@ -155,6 +155,13 @@ describe('VERIFICATION CHECKLIST', function () {
   it('reload window -> history persists (simulated via fresh store against same workspaceState)', async () => {
     await runAndWaitForRecord(api.store, shellIntegration, 'echo reload-check');
     const before = api.store.getAll().length;
+
+    // Persistence is debounced, so the write is queued rather than done on the
+    // command's own path. What survives a reload is unchanged; when it lands is.
+    // flush() is what dispose() runs when the window closes, so awaiting it here
+    // is the same guarantee a real reload gets, without a sleep.
+    await api.store.flush();
+
     const raw = api.context.workspaceState.get<unknown[]>('truthlog.executions');
     console.log('RAW workspaceState entry count before reload:', raw?.length);
     assert.ok(raw && raw.length === before);
